@@ -4,6 +4,8 @@
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![CI](https://github.com/olegantonov/senado-federal/actions/workflows/publish-clawhub.yml/badge.svg)](https://github.com/olegantonov/senado-federal/actions/workflows/publish-clawhub.yml)
 
+**English:** [see below](#english).
+
 Skill para agentes de código compatíveis com SKILL.md e cliente Python assíncrono que consulta as APIs de Dados Abertos do Senado Federal, para quem pesquisa, apura ou acompanha senadores, matérias, votações e gastos do Senado sem montar cada requisição à mão.
 
 ![Fluxo em quatro colunas: quem pergunta, a skill e o pacote senado-federal, as rotas oficiais das APIs do Senado e o que volta](docs/fluxo.svg)
@@ -259,3 +261,94 @@ finally:
 ## Licença e autoria
 
 Licença MIT. Autor: Daniel Marques ([@olegantonov](https://github.com/olegantonov)).
+
+## English
+
+`senado-federal` is a skill for coding agents that read `SKILL.md`, plus an async Python client for the Open Data APIs of Brazil's Federal Senate (Senado Federal). It is for people who research, report on or follow senators, bills, votes and Senate spending and do not want to build each request by hand.
+
+### Who it is for
+
+- **Research:** roll-call votes by year, bills by type and year, vetoes, authorship and rapporteurships by committee.
+- **Journalism:** the floor agenda and results, party voting guidance, expenses under the parliamentary allowance (CEAP) and Senate contracts.
+- **Advisory work:** a bill's progress, status, texts and amendments; committee agendas and membership.
+- **Citizens:** sitting senators, the Senate's Board (Mesa Diretora), party leaderships and parliamentary blocs.
+
+### Data source
+
+The package uses two public Senate APIs, with no sign-up or key, and calls 93 routes:
+
+- [Legislative open data](https://legis.senado.leg.br/dadosabertos) at `https://legis.senado.leg.br/dadosabertos`, through `SenadoClient`.
+- [Administrative open data](https://adm.senado.gov.br/adm-dadosabertos) at `https://adm.senado.gov.br/adm-dadosabertos`, through `SenadoAdmClient`.
+
+Routes are listed by topic in [Dados e fonte](#dados-e-fonte); every client method is listed in [Métodos do cliente](#métodos-do-cliente). The [`references/`](references/) folder documents routes, response formats, the administrative API and how to cross-reference records with the Chamber of Deputies.
+
+### Installation
+
+**As a skill:** clone the repository into your agent's skills folder. The agent reads `SKILL.md`, checks `references/` and runs `scripts/senado.py`.
+
+```bash
+git clone https://github.com/olegantonov/senado-federal.git
+```
+
+**As a Python package:** requires Python 3.11 or newer. The only runtime dependency is `httpx`.
+
+```bash
+git clone https://github.com/olegantonov/senado-federal.git
+cd senado-federal
+pip install -r requirements.txt        # httpx
+pip install -r requirements-dev.txt    # pacote editável com pytest, ruff e mypy
+```
+
+### Quick start
+
+```python
+import asyncio
+
+from senado_client import SenadoClient
+
+
+async def main():
+    client = SenadoClient()
+    try:
+        blocos = await client.get_blocos_parlamentares()
+        print(f"{len(blocos)} blocos")
+        for bloco in blocos[:3]:
+            print(bloco["NomeApelido"], "-", bloco["NomeBloco"])
+    finally:
+        await client.close()
+
+
+asyncio.run(main())
+```
+
+Actual output on 2026-12-18:
+
+```text
+6 blocos
+BLALIANÇA - Bloco Parlamentar Aliança
+BLDEM - Bloco Parlamentar Democracia
+BLPBR - Bloco Parlamentar Pelo Brasil
+```
+
+`scripts/senado.py` uses only the Python standard library and prints results to the terminal. The full command list is in [Linha de comando](#linha-de-comando).
+
+```bash
+python3 scripts/senado.py senadores                 # senadores em exercício
+python3 scripts/senado.py buscar-pl "saneamento"    # matérias por assunto
+python3 scripts/senado.py votacao-nominal 2026      # votações nominais do ano
+```
+
+### Status and limits
+
+- Version 1.1.0, per `pyproject.toml` and `SKILL.md`. Published tag: `v1.1.0`.
+- The client retries each request up to 3 times on timeout, connection error or HTTP 5xx, waiting longer each time.
+- The Senate API returns an object when there is a single item and a list when there are several. The client always returns a list, and raises an error when a response does not have the expected shape instead of returning an empty list.
+- On 2026-12-18, the `/comissao/lista.json` route, used by `get_lista_comissoes()`, returned HTTP 400. The `comissoes` CLI command uses a different route, `/comissao/lista/colegiados`.
+- In CEAP records from `SenadoAdmClient`, the amount is in `valorReembolsado`.
+- All client errors derive from `SenadoAPIError`. See [Erros e logs](#erros-e-logs).
+- The [`publish-clawhub.yml`](.github/workflows/publish-clawhub.yml) workflow validates the skill and runs ruff, mypy and the unit tests on every push and pull request. On a `v*` tag, it checks that the tag matches the version in `pyproject.toml`, runs the integration tests against the live API and publishes the skill to ClawHub.
+- `pytest -m "not integration"` runs the unit tests without network access; `pytest -m integration` calls the live API.
+
+### License
+
+MIT License. Author: Daniel Marques ([@olegantonov](https://github.com/olegantonov)).

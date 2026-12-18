@@ -1,56 +1,83 @@
-# Senado Federal - Cliente Python
+# senado-federal
 
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/olegantonov/senado-federal/actions/workflows/publish-clawhub.yml/badge.svg)](https://github.com/olegantonov/senado-federal/actions/workflows/publish-clawhub.yml)
 
-Cliente Python assíncrono para a [API de Dados Abertos do Senado Federal](https://legis.senado.leg.br/dadosabertos).
+Skill para agentes de código compatíveis com SKILL.md e cliente Python assíncrono que consulta as APIs de Dados Abertos do Senado Federal, para quem pesquisa, apura ou acompanha senadores, matérias, votações e gastos do Senado sem montar cada requisição à mão.
 
-## 📋 Características
+![Fluxo em quatro colunas: quem pergunta, a skill e o pacote senado-federal, as rotas oficiais das APIs do Senado e o que volta](docs/fluxo.svg)
 
-- ✅ Cliente assíncrono com `httpx`
-- ✅ Tratamento robusto de erros com retry automático
-- ✅ Logging estruturado
-- ✅ Type hints completos
-- ✅ Sem necessidade de autenticação
-- ✅ Suporte a todas as principais funcionalidades da API
+## Para quem é
 
-## 🚀 Instalação
+- **Pesquisa:** votações nominais por ano, matérias por sigla e ano, vetos, autoria e relatoria por comissão.
+- **Jornalismo:** agenda e resultado do plenário, orientação de bancada, despesas da cota parlamentar (CEAP) e contratos do Senado.
+- **Assessoria:** tramitação, situação, textos e emendas de uma matéria; agenda e composição de comissões.
+- **Consulta cidadã:** senadores em exercício, Mesa Diretora, lideranças e blocos parlamentares.
+
+## Dados e fonte
+
+O pacote usa duas APIs públicas do Senado, sem cadastro nem chave. O código chama 93 rotas.
+
+| API | Base | Classe |
+| --- | --- | --- |
+| [Dados Abertos legislativos](https://legis.senado.leg.br/dadosabertos) | `https://legis.senado.leg.br/dadosabertos` | `SenadoClient` |
+| [Dados Abertos administrativos](https://adm.senado.gov.br/adm-dadosabertos) | `https://adm.senado.gov.br/adm-dadosabertos` | `SenadoAdmClient` |
+
+| Tema | Rotas |
+| --- | --- |
+| Senadores | `/senador/lista/atual.json`, `/senador/{codigo}.json`, `/votacoes.json`, `/discursos.json`, `/mandatos.json`, `/filiacoes.json` e outras subrotas |
+| Matérias e processos | `/materia/pesquisa/lista.json`, `/materia/{codigo}.json`, `/movimentacoes`, `/situacaoatual`, `/textos`, `/emendas`, `/processo` |
+| Plenário | `/plenario/agenda/dia/{data}.json`, `/plenario/lista/votacao/{inicio}/{fim}.json`, `/plenario/votacao/nominal/{ano}.json`, `/plenario/resultado/{data}.json` |
+| Comissões | `/comissao/lista.json`, `/comissao/agenda/{inicio}/{fim}.json`, `/composicao/comissao/{codigo}.json`, `/votacaoComissao/...` |
+| Composição | `/composicao/mesaSF.json`, `/composicao/mesaCN.json`, `/composicao/lideranca.json`, `/composicao/lista/blocos.json` |
+| Vetos, orçamento, legislação | `/materia/vetos/...`, `/orcamento/...`, `/legislacao/lista.json` |
+| Administração (API administrativa) | `/api/v1/senadores/despesas_ceaps/{ano}`, `/api/v1/servidores/...`, `/api/v1/supridos/...`, `/api/v1/contratacoes/...` |
+
+A pasta [`references/`](references/) descreve rotas, formatos de resposta, a API administrativa e o cruzamento com a Câmara.
+
+## Estado atual
+
+- Versão 1.1.0, conforme `pyproject.toml` e `SKILL.md`. Tag publicada: `v1.1.0`.
+- Python 3.11 ou mais novo. A única dependência de execução é `httpx`.
+- O cliente tenta cada requisição até 3 vezes em timeout, erro de conexão ou HTTP 5xx, com espera crescente. A API do Senado devolve um objeto quando há um só item e uma lista quando há vários. O cliente entrega sempre uma lista e levanta erro quando a resposta não tem o formato esperado, em vez de devolver lista vazia.
+- O workflow [`publish-clawhub.yml`](.github/workflows/publish-clawhub.yml) valida a skill e roda ruff, mypy e os testes de unidade em cada push e pull request. Numa tag `v*`, confere se a tag bate com a versão do `pyproject.toml`, roda os testes de integração contra a API real e publica a skill no ClawHub.
+- Limite observado: em 18/12/2026, a rota `/comissao/lista.json`, usada por `get_lista_comissoes()`, respondeu HTTP 400. O comando `comissoes` da linha de comando usa outra rota, `/comissao/lista/colegiados`.
+
+## Instalação
+
+### Como skill
+
+Clone o repositório na pasta de skills do seu agente. O agente lê `SKILL.md`, consulta `references/` e roda `scripts/senado.py`.
 
 ```bash
-# Clone o repositório
 git clone https://github.com/olegantonov/senado-federal.git
-cd senado-federal
-
-# Instale as dependências
-pip install -r requirements.txt
-
-# Para desenvolvimento
-pip install -r requirements-dev.txt
 ```
 
-## 📖 Uso Básico
+### Como pacote Python
 
-### Buscar Senadores
+```bash
+git clone https://github.com/olegantonov/senado-federal.git
+cd senado-federal
+pip install -r requirements.txt        # httpx
+pip install -r requirements-dev.txt    # pacote editável com pytest, ruff e mypy
+```
+
+## Exemplo
 
 ```python
 import asyncio
-from senado_client import get_senado_client
+
+from senado_client import SenadoClient
 
 
 async def main():
-    client = get_senado_client()
+    client = SenadoClient()
     try:
-        # Listar todos os senadores em exercício
-        senadores = await client.lista_senadores_atuais()
-
-        # Buscar por nome
-        resultado = await client.buscar_senador_por_nome("Bolsonaro")
-
-        for senador in resultado:
-            nome = senador["IdentificacaoParlamentar"]["NomeParlamentar"]
-            partido = senador["IdentificacaoParlamentar"]["SiglaPartidoParlamentar"]
-            uf = senador["IdentificacaoParlamentar"]["UfParlamentar"]
-            print(f"{nome} ({partido}-{uf})")
+        blocos = await client.get_blocos_parlamentares()
+        print(f"{len(blocos)} blocos")
+        for bloco in blocos[:3]:
+            print(bloco["NomeApelido"], "-", bloco["NomeBloco"])
     finally:
         await client.close()
 
@@ -58,215 +85,119 @@ async def main():
 asyncio.run(main())
 ```
 
-### Pesquisar Matérias/Proposições
+Saída real em 18/12/2026:
 
-```python
-# Buscar PLs de 2026 em tramitação
-materias = await client.pesquisar_materia(sigla="PL", ano=2026, tramitando=True)
-
-for materia in materias:
-    print(f"{materia['SiglaSubtipoMateria']} {materia['NumeroMateria']}/{materia['AnoMateria']}")
-    print(f"Ementa: {materia['EmentaMateria']}")
+```text
+6 blocos
+BLALIANÇA - Bloco Parlamentar Aliança
+BLDEM - Bloco Parlamentar Democracia
+BLPBR - Bloco Parlamentar Pelo Brasil
 ```
 
-### Agenda do Plenário
+## Linha de comando
 
-```python
-from datetime import date
+`scripts/senado.py` usa só a biblioteca padrão do Python e imprime o resultado no terminal.
 
-# Agenda de hoje
-agenda = await client.get_agenda_plenario_dia()
-
-# Agenda de uma data específica
-agenda = await client.get_agenda_plenario_dia(date(2026, 4, 2))
-
-# Agenda do mês
-agenda_mes = await client.get_agenda_plenario_mes(2026, 4)
+```bash
+python3 scripts/senado.py senadores                 # senadores em exercício
+python3 scripts/senado.py buscar-pl "saneamento"    # matérias por assunto
+python3 scripts/senado.py votacao-nominal 2026      # votações nominais do ano
 ```
 
-### Votações Recentes
+| Comando | O que faz |
+| --- | --- |
+| `senadores` | Senadores em exercício |
+| `senador <nome>` | Busca senador por nome |
+| `senador-id <codigo>` | Perfil de um senador |
+| `filiacoes`, `cargos`, `relatorias`, `licencas` `<codigo>` | Dados de um senador |
+| `agenda [data]` | Agenda do plenário, hoje por padrão. Data em `AAAAMMDD` ou `AAAA-MM-DD` |
+| `agenda-comissoes [mes]` | Agenda das comissões. Mês em `AAAAMM`, o atual por padrão |
+| `votacoes <inicio> <fim>` | Votações do plenário. Datas em `AAAAMMDD` |
+| `votacao-nominal <ano>` | Votações nominais de um ano |
+| `resultado-dia <data>` | Resultado do plenário num dia |
+| `discursos-plenario <inicio> <fim>` | Discursos em plenário no período |
+| `buscar-pl <assunto>` | Busca matérias por assunto |
+| `materia <sigla> <numero> <ano>` | Detalhes de uma matéria |
+| `materia-id <codigo>` | Matéria pelo código interno |
+| `tramitacao`, `situacao`, `emendas-materia`, `textos`, `processo` `<codigo>` | Dados de uma matéria |
+| `comissoes` | Comissões permanentes |
+| `comissao-detalhe <codigo>`, `composicao <codigo>` | Detalhes e membros de uma comissão |
+| `mesa-senado`, `liderancas`, `blocos` | Mesa Diretora, lideranças e blocos |
 
-```python
-from datetime import date, timedelta
+## Métodos do cliente
 
-# Últimas 7 dias
-inicio = date.today() - timedelta(days=7)
-fim = date.today()
+Todos os métodos são assíncronos.
 
-votacoes = await client.get_votacoes_periodo(inicio, fim)
+### Senadores (`SenadoClient`)
 
-for votacao in votacoes:
-    print(f"Sessão: {votacao['DescricaoSessao']}")
-    print(f"Data: {votacao['DataSessao']}")
-```
+- `lista_senadores_atuais()`, `lista_senadores_legislatura(legislatura)`, `buscar_senador_por_nome(nome)`
+- `get_senador_detalhe(codigo)`, `get_autorias_senador(codigo)`, `get_discursos_senador(codigo)`, `get_senador_votacoes(codigo)`
+- `get_senador_comissoes(codigo)`, `get_senador_mandatos(codigo)`, `get_senador_filiacoes(codigo)`, `get_senador_cargos(codigo)`
+- `get_senador_liderancas(codigo)`, `get_senador_apartes(codigo)`, `get_senador_relatorias(codigo)`
+- `get_senador_profissao(codigo)`, `get_senador_historico_academico(codigo)`, `get_senador_licencas(codigo)`
 
-### Discursos de um Senador
+### Matérias e processos
 
-```python
-# Buscar código do senador
-senador = await client.buscar_senador_por_nome("Renan Calheiros")
-codigo = senador[0]["IdentificacaoParlamentar"]["CodigoParlamentar"]
-
-# Obter discursos de um ano (intervalos anuais são mais confiáveis)
-from datetime import date
-
-discursos = await client.get_discursos_senador(codigo, date(2026, 1, 1), date(2026, 12, 31))
-
-for discurso in discursos:
-    print(f"{discurso['DataPronunciamento']}: {discurso['TipoUsoPalavra']}")
-```
-
-### Processo Legislativo Completo
-
-```python
-# Obter processo legislativo com dados detalhados
-processo = await client.get_processo("123456")
-# Inclui autuações, situações, tramitação completa
-
-# Busca confiável por autor
-processos = await client.pesquisar_processos(
-    autor="Astronauta Marcos Pontes",
-    tramitando=True,
-)
-```
-
-### Composição de Comissão
-
-```python
-# Membros de uma comissão
-membros = await client.get_composicao_comissao("52")
-
-for membro in membros:
-    print(f"{membro.get('NomeParlamentar')} - {membro.get('DescricaoCargo')}")
-```
-
-### Votações Nominais do Ano
-
-```python
-# Todas as votações nominais de 2026
-votacoes = await client.get_votacoes_nominais_ano(2026)
-
-for v in votacoes:
-    print(f"{v.get('DataSessao')}: {v.get('DescricaoResultado')}")
-```
-
-### Pesquisar Legislação
-
-```python
-# Buscar leis por tipo e ano
-leis = await client.pesquisar_legislacao(tipo="LEI", ano=2024)
-
-for lei in leis:
-    print(f"{lei.get('Tipo')} {lei.get('Numero')}/{lei.get('Ano')}")
-```
-
-## 🔧 Funcionalidades Principais
-
-### Senadores
-- `lista_senadores_atuais()` - Senadores em exercício
-- `lista_senadores_legislatura(legislatura)` - Coorte histórica completa
-- `buscar_senador_por_nome(nome)` - Busca por nome
-- `get_senador_detalhe(codigo)` - Detalhes completos
-- `get_autorias_senador(codigo)` - Matérias de autoria
-- `get_discursos_senador(codigo)` - Discursos e pronunciamentos
-- `get_senador_votacoes(codigo)` - Histórico de votações
-- `get_senador_comissoes(codigo)` - Comissões de que é membro
-- `get_senador_mandatos(codigo)` - Mandatos
-- `get_senador_filiacoes(codigo)` - Filiações partidárias
-- `get_senador_cargos(codigo)` - Cargos exercidos
-- `get_senador_liderancas(codigo)` - Lideranças
-- `get_senador_apartes(codigo)` - Apartes/intervenções
-- `get_senador_relatorias(codigo)` - Relatorias
-- `get_senador_profissao(codigo)` - Profissão
-- `get_senador_historico_academico(codigo)` - Histórico acadêmico
-- `get_senador_licencas(codigo)` - Licenças
-
-### Matérias
-- `pesquisar_materia(sigla, numero, ano, tramitando)` - Busca de proposições
-- `pesquisar_materia_por_assunto(assunto)` - Busca por assunto
-- `get_materia_detalhe(codigo)` - Detalhes da matéria
-- `get_materia_movimentacoes(codigo)` - Tramitação completa
-- `get_materia_situacao_atual(codigo)` - Situação atual
-- `get_materia_textos(codigo)` - Textos da matéria
-- `get_materia_emendas(codigo)` - Emendas
-- `get_materia_relatorias(codigo)` - Relatorias
-- `get_materia_autoria(codigo)` - Autoria
-- `get_materias_tramitando()` - Em tramitação
-- `get_materias_atualizadas(dias)` - Atualizadas recentemente
-- `get_materias_recentes(dias)` - Matérias recentes
+- `pesquisar_materia(sigla, numero, ano, tramitando=True)`, `pesquisar_materia_por_assunto(assunto)`, `get_materia_por_sigla(sigla, numero, ano)`
+- `get_materia_detalhe(codigo)`, `get_materia_movimentacoes(codigo)`, `get_materia_tramitacao(codigo)`, `get_materia_situacao_atual(codigo)`
+- `get_materia_textos(codigo)`, `get_materia_emendas(codigo)`, `get_materia_relatorias(codigo)`, `get_materia_autoria(codigo)`
+- `get_materias_tramitando()`, `get_materia_lista_tramitacao(sigla=None, comissao=None)`, `get_materias_atualizadas(dias)`, `get_materias_recentes(dias)`
+- `get_processo(codigo)`, `pesquisar_processos(sigla, numero, ano, tramitando, autor, assunto, ...)`
 
 ### Plenário
-- `get_agenda_plenario_dia(data)` - Agenda diária
-- `get_agenda_plenario_mes(ano, mes)` - Agenda mensal
-- `get_votacoes_periodo(inicio, fim)` - Votações em período
-- `get_votacoes_semana()` - Votações da semana
-- `get_resultado_plenario_dia(data)` - Resultado do plenário no dia
-- `get_resultado_plenario_mes(ano, mes)` - Resultado mensal
-- `get_votacoes_nominais_ano(ano)` - Votações nominais de um ano
-- `get_discursos_plenario(inicio, fim)` - Discursos em plenário
-- `get_encontro_plenario(codigo)` - Detalhes de sessão
-- `get_encontro_pauta(codigo)` - Pauta de sessão
+
+- `get_agenda_plenario_dia(data=None)`, `get_agenda_plenario_mes(ano, mes)`, `get_agenda_semana()`
+- `get_votacoes_periodo(data_inicio, data_fim)`, `get_votacoes_semana()`, `get_votacoes_nominais_ano(ano)`
+- `get_resultado_plenario_dia(data)`, `get_resultado_plenario_mes(ano, mes)`, `get_resultado_plenario_cn(data)`
+- `get_orientacao_bancada_data(data)`, `get_orientacao_bancada_periodo(data_inicio, data_fim)`
+- `get_discursos_plenario(inicio, fim)`, `get_discurso_texto_integral(codigo)`, `get_encontro_plenario(codigo)`, `get_encontro_pauta(codigo)`
 
 ### Comissões
-- `get_lista_comissoes()` - Lista de comissões
-- `get_agenda_comissao_dia(data)` - Agenda do dia
-- `get_agenda_comissao_periodo(inicio, fim)` - Agenda de período
-- `get_comissao_detalhe(codigo)` - Detalhes de comissão
-- `get_comissao_reuniao(codigo_reuniao)` - Detalhes de reunião
-- `get_composicao_comissao(codigo)` - Membros da comissão
-- `get_lista_comissoes_mistas()` - Comissões mistas
 
-### Votação em Comissões
-- `get_votacao_comissao(sigla)` - Votações de uma comissão
-- `get_votacao_comissao_materia(sigla, numero, ano)` - Votações sobre matéria
-- `get_votacao_comissao_parlamentar(codigo)` - Votações de parlamentar
+- `get_lista_comissoes()`, `get_lista_comissoes_mistas()`, `get_comissao_detalhe(codigo)`, `get_comissao_reuniao(codigo_reuniao)`
+- `get_agenda_comissao_dia(data)`, `get_agenda_comissao_periodo(inicio, fim)`
+- `get_composicao_comissao(codigo)`, `get_composicao_comissao_mista_atual(codigo)`, `get_cpi_requerimentos(comissao)`
+- `get_votacao_comissao(sigla)`, `get_votacao_comissao_materia(sigla, numero, ano)`, `get_votacao_comissao_parlamentar(codigo)`
+- `get_distribuicao_autoria_comissao(...)`, `get_distribuicao_relatoria_comissao(sigla)`
 
-### Composição e Lideranças
-- `get_mesa_senado()` - Mesa diretora do Senado
-- `get_mesa_congresso()` - Mesa do Congresso Nacional
-- `get_liderancas()` - Lideranças partidárias
-- `get_blocos_parlamentares()` - Blocos parlamentares
+### Composição, vetos, orçamento e legislação
 
-### Processo Legislativo
-- `get_processo(codigo)` - Processo legislativo completo
-- `pesquisar_processos(autor=..., tramitando=...)` - Busca consolidada, inclusive por autor
+- `get_mesa_senado()`, `get_mesa_congresso()`, `get_liderancas()`, `get_blocos_parlamentares()`, `get_autores_atuais()`
+- `get_vetos_ano(ano)`, `get_vetos_apos_rcn()`, `get_vetos_antes_rcn()`, `get_vetos_encerrados()`, `get_resultado_veto(codigo)`, `get_resultado_veto_materia(codigo)`
+- `get_orcamento_lotes_emendas()`, `get_orcamento_oficios()`, `get_orcamento_oficio(numero_sedol)`
+- `pesquisar_legislacao(tipo, ano, numero)`
 
-### Transparência administrativa
-- `SenadoAdmClient.get_ceap(ano)` - CEAP; o valor monetário é `valorReembolsado`
-- O cliente também cobre servidores, supridos e contratações
-- Respostas inválidas geram erro em vez de serem convertidas silenciosamente em lista vazia
+### Transparência administrativa (`SenadoAdmClient`)
 
-### Autores, Legislação, Discurso
-- `get_autores_atuais()` - Lista de autores atuais
-- `pesquisar_legislacao(tipo, ano, numero)` - Pesquisa legislação
-- `get_discurso_texto_integral(codigo)` - Texto integral de discurso
+- `get_ceap(ano)`, `get_ceap_senador(nome_senador, ano)`: despesas da CEAP. O valor fica em `valorReembolsado`
+- `get_auxilio_moradia(...)`, `get_escritorios_apoio()`, `get_senadores_aposentados()`
+- `get_servidores(...)`, `get_servidores_ativos()`, `get_servidores_comissionados()`, `get_remuneracao_servidores(ano, mes)`, `get_horas_extras(ano, mes)`
+- `get_estagiarios()`, `get_pensionistas()`, `get_remuneracao_pensionistas(ano, mes)`, `get_terceirizados()`
+- `get_supridos(ano)`, `get_supridos_transacoes(ano)`, `get_supridos_movimentacoes(ano)`, `get_supridos_empenhos(ano)`
+- `get_contratos(...)`, `get_licitacoes(...)`, `get_notas_empenho(...)`, `get_empresas_fornecedoras(...)`
 
-## ⚠️ Tratamento de Erros
-
-O cliente possui exceções específicas:
+## Erros e logs
 
 ```python
 from senado_client import (
-    SenadoAPIError,  # Erro genérico
-    SenadoTimeoutError,  # Timeout
-    SenadoNotFoundError,  # 404
-    SenadoConnectionError,  # Erro de conexão
-    SenadoValidationError,  # Validação de parâmetros
+    SenadoAPIError,         # base de todos os erros
+    SenadoConnectionError,  # falha de conexão
+    SenadoTimeoutError,     # tempo esgotado
+    SenadoNotFoundError,    # HTTP 404
+    SenadoValidationError,  # parâmetro inválido
 )
 
 try:
     senadores = await client.lista_senadores_atuais()
 except SenadoTimeoutError:
-    print("A API está demorando para responder")
+    print("A API demorou para responder")
 except SenadoNotFoundError:
     print("Recurso não encontrado")
-except SenadoAPIError as e:
-    print(f"Erro na API: {e}")
+except SenadoAPIError as erro:
+    print(f"Erro na API: {erro}")
 ```
 
-## 📝 Logging
-
-Para habilitar logs:
+O módulo registra avisos no logger `senado_client`. Para ver os detalhes:
 
 ```python
 import logging
@@ -274,47 +205,57 @@ import logging
 logging.basicConfig(level=logging.DEBUG, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 ```
 
-## 🔗 Recursos
-
-- [Documentação da API](https://legis.senado.leg.br/dadosabertos)
-- [Swagger UI](https://legis.senado.leg.br/dadosabertos/api-docs/swagger-ui/index.html)
-- [SKILL.md](SKILL.md) - Referência completa de endpoints
-
-## 🧪 Testes
+## Testes
 
 ```bash
-# Executar testes
-pytest
-
-# Com coverage
-pytest --cov=senado_client --cov-report=html
-
-# Apenas testes unitários
-pytest tests/unit/
-
-# Apenas testes de integração
-pytest tests/integration/
+pytest -m "not integration"                       # unidade, sem rede
+pytest -m integration                             # integração, chama a API real
+pytest --cov=senado_client --cov-report=html      # cobertura
 ```
 
-## 📄 Licença
+## Mais exemplos
 
-MIT License
+### Projetos de lei de um ano em tramitação
 
-## 🤝 Contribuindo
+```python
+materias = await client.pesquisar_materia(sigla="PL", ano=2026, tramitando=True)
+for materia in materias[:5]:
+    print(f"{materia['SiglaSubtipoMateria']} {materia['NumeroMateria']}/{materia['AnoMateria']}")
+```
 
-Contribuições são bem-vindas! Por favor:
+### Votações nominais do ano
 
-1. Fork o projeto
-2. Crie uma branch para sua feature (`git checkout -b feature/AmazingFeature`)
-3. Commit suas mudanças (`git commit -m 'Add some AmazingFeature'`)
-4. Push para a branch (`git push origin feature/AmazingFeature`)
-5. Abra um Pull Request
+```python
+votacoes = await client.get_votacoes_nominais_ano(2026)
+for votacao in votacoes[:5]:
+    print(votacao.get("DataSessao"), votacao.get("DescricaoResultado"))
+```
 
-## 👨💻 Autor
+### CEAP do ano por tipo de despesa
 
-Daniel Marques - [@olegantonov](https://github.com/olegantonov)
+```python
+from collections import Counter
 
-## 🙏 Agradecimentos
+from senado_client import SenadoAdmClient
 
-- Senado Federal pela disponibilização da API de Dados Abertos
-- Comunidade Python Brasil
+adm = SenadoAdmClient()
+try:
+    despesas = await adm.get_ceap(2026)
+    por_tipo = Counter(despesa["tipoDespesa"] for despesa in despesas)
+    print(por_tipo.most_common(5))
+finally:
+    await adm.close()
+```
+
+## Links
+
+- [Dados Abertos legislativos do Senado](https://legis.senado.leg.br/dadosabertos)
+- [Swagger da API legislativa](https://legis.senado.leg.br/dadosabertos/api-docs/swagger-ui/index.html)
+- [Dados Abertos administrativos do Senado](https://adm.senado.gov.br/adm-dadosabertos)
+- [Swagger da API administrativa](https://adm.senado.gov.br/adm-dadosabertos/swagger-ui/index.html)
+- [SKILL.md](SKILL.md), instruções para o agente
+- [references/](references/), rotas, formatos de resposta, API administrativa e cruzamento com a Câmara
+
+## Licença e autoria
+
+Licença MIT. Autor: Daniel Marques ([@olegantonov](https://github.com/olegantonov)).
